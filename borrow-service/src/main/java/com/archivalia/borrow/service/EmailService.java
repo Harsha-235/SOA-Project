@@ -17,7 +17,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 @Service
 public class EmailService {
 
-    private static final String RESEND_ENDPOINT = "https://api.resend.com/emails";
+    private static final String BREVO_ENDPOINT = "https://api.brevo.com/v3/smtp/email";
 
     private final HttpClient httpClient;
     private final ObjectMapper objectMapper;
@@ -27,11 +27,11 @@ public class EmailService {
     public EmailService(
             ObjectMapper objectMapper,
             @Value("${RESEND_API_KEY:${resend.api-key:}}") String resendApiKey,
-            @Value("${MAIL_FROM:${resend.from:onboarding@resend.dev}}") String fromAddress) {
+            @Value("${MAIL_FROM:${resend.from:harshamedapati235@gmail.com}}") String fromAddress) {
         this.objectMapper = objectMapper;
         this.resendApiKey = resendApiKey == null ? "" : resendApiKey.trim();
         this.fromAddress = (fromAddress == null || fromAddress.isBlank())
-                ? "onboarding@resend.dev"
+                ? "harshamedapati235@gmail.com"
                 : fromAddress.trim();
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(10))
@@ -57,7 +57,7 @@ public class EmailService {
                 "Regards,\n" +
                 "Archivalia Digital E-Library";
 
-        sendViaResend(to, subject, text);
+        sendViaBrevo(to, subject, text);
     }
 
     public void sendReturnConfirmation(
@@ -78,7 +78,7 @@ public class EmailService {
                 "Regards,\n" +
                 "Archivalia Digital E-Library";
 
-        sendViaResend(to, subject, text);
+        sendViaBrevo(to, subject, text);
     }
 
     public void sendNewBorrowRequestEmail(
@@ -103,28 +103,35 @@ public class EmailService {
                 "Regards,\n" +
                 "Archivalia Digital E-Library";
 
-        sendViaResend(to, subject, text);
+        sendViaBrevo(to, subject, text);
     }
 
-    private void sendViaResend(String to, String subject, String text) {
+    private void sendViaBrevo(String to, String subject, String text) {
         if (resendApiKey.isEmpty()) {
-            throw new IllegalStateException("RESEND_API_KEY is not configured");
+            throw new IllegalStateException("BREVO_API_KEY (RESEND_API_KEY) is not configured");
+        }
+        if (to == null || to.isBlank()) {
+            throw new IllegalArgumentException("Recipient email address is empty");
         }
 
         try {
             Map<String, Object> payload = new LinkedHashMap<>();
-            payload.put("from", fromAddress);
-            payload.put("to", List.of(to));
+            payload.put("sender", Map.of(
+                    "name", "Archivalia Digital E-Library",
+                    "email", fromAddress
+            ));
+            payload.put("to", List.of(Map.of("email", to.trim())));
             payload.put("subject", subject);
-            payload.put("text", text);
+            payload.put("textContent", text);
 
             String jsonBody = objectMapper.writeValueAsString(payload);
 
             HttpRequest request = HttpRequest.newBuilder()
-                    .uri(URI.create(RESEND_ENDPOINT))
+                    .uri(URI.create(BREVO_ENDPOINT))
                     .timeout(Duration.ofSeconds(15))
-                    .header("Authorization", "Bearer " + resendApiKey)
+                    .header("api-key", resendApiKey)
                     .header("Content-Type", "application/json")
+                    .header("Accept", "application/json")
                     .POST(HttpRequest.BodyPublishers.ofString(jsonBody))
                     .build();
 
@@ -135,12 +142,12 @@ public class EmailService {
 
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
                 throw new RuntimeException(
-                        "Resend API returned HTTP " + response.statusCode()
+                        "Brevo API returned HTTP " + response.statusCode()
                                 + ": " + response.body()
                 );
             }
         } catch (Exception ex) {
-            throw new RuntimeException("Failed to send email via Resend: " + ex.getMessage(), ex);
+            throw new RuntimeException("Failed to send email via Brevo: " + ex.getMessage(), ex);
         }
     }
 }
