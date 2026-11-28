@@ -1,9 +1,11 @@
 import axios from "axios";
 
+const rawBaseUrl =
+  import.meta.env.VITE_API_BASE_URL ||
+  "https://archivalia-api-gateway.onrender.com";
+
 const api = axios.create({
-  baseURL:
-    import.meta.env.VITE_API_BASE_URL ||
-    "https://archivalia-api-gateway.onrender.com",
+  baseURL: rawBaseUrl.trim().replace(/\/+$/, ""),
   headers: {
     "Content-Type": "application/json",
   },
@@ -25,13 +27,12 @@ api.interceptors.request.use(
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 403) {
-      const message = error.response?.data?.message || "";
+    const status = error.response?.status;
+    const message = error.response?.data?.message || "";
 
-      if (message.toLowerCase().includes("suspended")) {
-        localStorage.removeItem("archivalia_token");
-        window.location.href = "/login";
-      }
+    if (status === 403 && message.toLowerCase().includes("suspended")) {
+      localStorage.removeItem("archivalia_token");
+      window.location.href = "/login";
     }
 
     return Promise.reject(error);

@@ -1,20 +1,44 @@
 package com.archivalia.fine.service;
 
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.mail.SimpleMailMessage;
-import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.stereotype.Service;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 @Service
 public class EmailService {
 
-    private final JavaMailSender mailSender;
+    private static final String RESEND_ENDPOINT = "https://api.resend.com/emails";
 
-    @Value("${spring.mail.username}")
+    private final HttpClient httpClient;
+    private final ObjectMapper objectMapper;
+    private final String resendApiKey;
+    private final String fromAddress;
+
+    @Value("${MAIL_USERNAME:${spring.mail.username:}}")
     private String adminEmail;
 
-    public EmailService(JavaMailSender mailSender) {
-        this.mailSender = mailSender;
+    public EmailService(
+            ObjectMapper objectMapper,
+            @Value("${RESEND_API_KEY:${resend.api-key:}}") String resendApiKey,
+            @Value("${MAIL_FROM:${resend.from:onboarding@resend.dev}}") String fromAddress) {
+        this.objectMapper = objectMapper;
+        this.resendApiKey = resendApiKey == null ? "" : resendApiKey.trim();
+        this.fromAddress = (fromAddress == null || fromAddress.isBlank())
+                ? "onboarding@resend.dev"
+                : fromAddress.trim();
+        this.httpClient = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(10))
+                .build();
     }
 
     // ---------------------------------------------------------
@@ -26,38 +50,25 @@ public class EmailService {
             Long userId,
             Double fineAmount) {
 
-        SimpleMailMessage message = new SimpleMailMessage();
-
-        message.setTo(adminEmail);
-
-        message.setSubject(
-                "Archivalia - Fine Payment Pending Approval"
-        );
-
-        message.setText(
+        String subject = "Archivalia - Fine Payment Pending Approval";
+        String text =
                 "Dear Administrator,\n\n"
-
                 + "A user has submitted a fine payment "
                 + "for admin verification.\n\n"
-
                 + "Payment Details:\n"
                 + "Fine ID: " + fineId + "\n"
                 + "Borrow ID: " + borrowId + "\n"
                 + "User ID: " + userId + "\n"
                 + "Fine Amount: ₹" + fineAmount + "\n"
                 + "Payment Status: PENDING_APPROVAL\n\n"
-
                 + "Please verify the payment in the "
                 + "Archivalia admin dashboard and approve "
                 + "or reject it accordingly.\n\n"
-
                 + "Regards,\n"
-                + "Archivalia Digital E-Library"
-        );
+                + "Archivalia Digital E-Library";
 
-        mailSender.send(message);
+        sendViaResend(adminEmail, subject, text);
     }
-
 
     // ---------------------------------------------------------
     // 2. EMAIL TO USER WHEN ADMIN APPROVES PAYMENT
@@ -68,81 +79,96 @@ public class EmailService {
             Long fineId,
             Double fineAmount) {
 
-        SimpleMailMessage message = new SimpleMailMessage();
-
-        message.setTo(userEmail);
-
-        message.setSubject(
-                "Archivalia - Fine Payment Approved"
-        );
-
-        message.setText(
+        String subject = "Archivalia - Fine Payment Approved";
+        String text =
                 "Dear " + userName + ",\n\n"
-
                 + "Your fine payment has been successfully "
                 + "verified and approved by the Archivalia administrator.\n\n"
-
                 + "Payment Details:\n"
                 + "Fine ID: " + fineId + "\n"
                 + "Fine Amount: ₹" + fineAmount + "\n"
                 + "Payment Status: APPROVED\n"
                 + "Fine Status: PAID\n\n"
-
                 + "Your fine has been marked as PAID. "
                 + "If this fine was blocking a book return, "
                 + "you can now proceed with the return.\n\n"
-
                 + "Thank you for using Archivalia Digital E-Library.\n\n"
-
                 + "Regards,\n"
-                + "Archivalia Digital E-Library"
-        );
+                + "Archivalia Digital E-Library";
 
-        mailSender.send(message);
+        sendViaResend(userEmail, subject, text);
     }
- // ---------------------------------------------------------
- // 3. EMAIL TO USER WHEN ADMIN REJECTS PAYMENT
- // ---------------------------------------------------------
- public void sendPaymentRejectedEmail(
-         String userEmail,
-         String userName,
-         Long fineId,
-         Double fineAmount) {
 
-     SimpleMailMessage message = new SimpleMailMessage();
+    // ---------------------------------------------------------
+    // 3. EMAIL TO USER WHEN ADMIN REJECTS PAYMENT
+    // ---------------------------------------------------------
+    public void sendPaymentRejectedEmail(
+            String userEmail,
+            String userName,
+            Long fineId,
+            Double fineAmount) {
 
-     message.setTo(userEmail);
+        String subject = "Archivalia - Fine Payment Rejected";
+        String text =
+                "Dear " + userName + ",\n\n"
+                + "Your fine payment submitted through "
+                + "Archivalia Digital E-Library could not be "
+                + "verified by the administrator.\n\n"
+                + "Payment Details:\n"
+                + "Fine ID: " + fineId + "\n"
+                + "Fine Amount: ₹" + fineAmount + "\n"
+                + "Payment Status: REJECTED\n"
+                + "Fine Status: UNPAID\n\n"
+                + "Please verify your payment details and "
+                + "submit the payment again if you have made "
+                + "the payment successfully.\n\n"
+                + "Your fine remains unpaid until the payment "
+                + "is verified and approved by the administrator.\n\n"
+                + "Thank you for using Archivalia Digital E-Library.\n\n"
+                + "Regards,\n"
+                + "Archivalia Digital E-Library";
 
-     message.setSubject(
-             "Archivalia - Fine Payment Rejected"
-     );
+        sendViaResend(userEmail, subject, text);
+    }
 
-     message.setText(
-             "Dear " + userName + ",\n\n"
+    private void sendViaResend(String to, String subject, String text) {
+        if (resendApiKey.isEmpty()) {
+            throw new IllegalStateException("RESEND_API_KEY is not configured");
+        }
+        if (to == null || to.isBlank()) {
+            throw new IllegalArgumentException("Recipient email address is empty");
+        }
 
-             + "Your fine payment submitted through "
-             + "Archivalia Digital E-Library could not be "
-             + "verified by the administrator.\n\n"
+        try {
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("from", fromAddress);
+            payload.put("to", List.of(to.trim()));
+            payload.put("subject", subject);
+            payload.put("text", text);
 
-             + "Payment Details:\n"
-             + "Fine ID: " + fineId + "\n"
-             + "Fine Amount: ₹" + fineAmount + "\n"
-             + "Payment Status: REJECTED\n"
-             + "Fine Status: UNPAID\n\n"
+            String jsonBody = objectMapper.writeValueAsString(payload);
 
-             + "Please verify your payment details and "
-             + "submit the payment again if you have made "
-             + "the payment successfully.\n\n"
+            HttpRequest request = HttpRequest.newBuilder()
+                    .uri(URI.create(RESEND_ENDPOINT))
+                    .timeout(Duration.ofSeconds(15))
+                    .header("Authorization", "Bearer " + resendApiKey)
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(jsonBody))
+                    .build();
 
-             + "Your fine remains unpaid until the payment "
-             + "is verified and approved by the administrator.\n\n"
+            HttpResponse<String> response = httpClient.send(
+                    request,
+                    HttpResponse.BodyHandlers.ofString()
+            );
 
-             + "Thank you for using Archivalia Digital E-Library.\n\n"
-
-             + "Regards,\n"
-             + "Archivalia Digital E-Library"
-     );
-
-     mailSender.send(message);
- }
+            if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                throw new RuntimeException(
+                        "Resend API returned HTTP " + response.statusCode()
+                                + ": " + response.body()
+                );
+            }
+        } catch (Exception ex) {
+            throw new RuntimeException("Failed to send email via Resend: " + ex.getMessage(), ex);
+        }
+    }
 }
