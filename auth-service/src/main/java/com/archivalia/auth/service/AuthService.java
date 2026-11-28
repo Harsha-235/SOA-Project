@@ -90,12 +90,19 @@ public class AuthService {
             throw new RuntimeException("Invalid email or password");
         }
 
-        String token = jwtService.generateToken(user);
+      String token = jwtService.generateToken(user);
 
-        emailService.sendLoginNotification(
-                user.getEmail(),
-                user.getName()
-        );
+        try {
+            emailService.sendLoginNotification(
+                    user.getEmail(),
+                    user.getName()
+            );
+        } catch (Exception emailException) {
+            System.out.println(
+                    "Login notification email failed: "
+                    + emailException.getMessage()
+            );
+        }
 
         return new LoginResponse(
                 token,
