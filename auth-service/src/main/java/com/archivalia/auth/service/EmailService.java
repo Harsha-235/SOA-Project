@@ -1,16 +1,41 @@
 package com.archivalia.auth.service;
 
-import org.springframework.mail.SimpleMailMessage;
-import org.springframework.mail.javamail.JavaMailSender;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 @Service
 public class EmailService {
 
-    private final JavaMailSender mailSender;
+    private static final String RESEND_ENDPOINT = "https://api.resend.com/emails";
 
-    public EmailService(JavaMailSender mailSender) {
-        this.mailSender = mailSender;
+    private final HttpClient httpClient;
+    private final ObjectMapper objectMapper;
+    private final String resendApiKey;
+    private final String fromAddress;
+
+    public EmailService(
+            ObjectMapper objectMapper,
+            @Value("${RESEND_API_KEY:${resend.api-key:}}") String resendApiKey,
+            @Value("${MAIL_FROM:${resend.from:onboarding@resend.dev}}") String fromAddress) {
+        this.objectMapper = objectMapper;
+        this.resendApiKey = resendApiKey == null ? "" : resendApiKey.trim();
+        this.fromAddress = (fromAddress == null || fromAddress.isBlank())
+                ? "onboarding@resend.dev"
+                : fromAddress.trim();
+        this.httpClient = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(10))
+                .build();
     }
 
     // =========================
@@ -18,16 +43,8 @@ public class EmailService {
     // =========================
 
     public void sendEmailOtp(String to, String otp) {
-
-        SimpleMailMessage message = new SimpleMailMessage();
-
-        message.setTo(to);
-
-        message.setSubject(
-                "Archivalia - Email Verification OTP"
-        );
-
-        message.setText(
+        String subject = "Archivalia - Email Verification OTP";
+        String text =
                 "Hello,\n\n" +
                 "Your Archivalia email verification OTP is:\n\n" +
                 otp + "\n\n" +
@@ -35,40 +52,28 @@ public class EmailService {
                 "If you did not create an Archivalia account, " +
                 "please ignore this email.\n\n" +
                 "Regards,\n" +
-                "Archivalia Digital E-Library"
-        );
+                "Archivalia Digital E-Library";
 
-        mailSender.send(message);
+        sendViaResend(to, subject, text);
     }
-
 
     // =========================
     // LOGIN NOTIFICATION
     // =========================
 
     public void sendLoginNotification(String to, String name) {
-
-        SimpleMailMessage message = new SimpleMailMessage();
-
-        message.setTo(to);
-
-        message.setSubject(
-                "Archivalia - Login Successful"
-        );
-
-        message.setText(
+        String subject = "Archivalia - Login Successful";
+        String text =
                 "Hello " + name + ",\n\n" +
                 "You have successfully logged in to your " +
                 "Archivalia Digital E-Library account.\n\n" +
                 "If you did not perform this login, please contact " +
                 "the Archivalia administrator immediately.\n\n" +
                 "Regards,\n" +
-                "Archivalia Digital E-Library"
-        );
+                "Archivalia Digital E-Library";
 
-        mailSender.send(message);
+        sendViaResend(to, subject, text);
     }
-
 
     // =========================
     // PASSWORD RESET OTP
@@ -78,16 +83,8 @@ public class EmailService {
             String to,
             String userName,
             String otp) {
-
-        SimpleMailMessage message = new SimpleMailMessage();
-
-        message.setTo(to);
-
-        message.setSubject(
-                "Archivalia - Password Reset OTP"
-        );
-
-        message.setText(
+        String subject = "Archivalia - Password Reset OTP";
+        String text =
                 "Hello " + userName + ",\n\n" +
                 "We received a request to reset your " +
                 "Archivalia Digital E-Library password.\n\n" +
@@ -96,12 +93,10 @@ public class EmailService {
                 "If you did not request a password reset, " +
                 "please ignore this email.\n\n" +
                 "Regards,\n" +
-                "Archivalia Digital E-Library"
-        );
+                "Archivalia Digital E-Library";
 
-        mailSender.send(message);
+        sendViaResend(to, subject, text);
     }
-
 
     // =========================
     // ACCOUNT SUSPENSION
@@ -110,68 +105,80 @@ public class EmailService {
     public void sendAccountSuspensionEmail(
             String to,
             String userName) {
-
-        SimpleMailMessage message = new SimpleMailMessage();
-
-        message.setTo(to);
-
-        message.setSubject(
-                "Archivalia - Account Suspended"
-        );
-
-        message.setText(
+        String subject = "Archivalia - Account Suspended";
+        String text =
                 "Hello " + userName + ",\n\n" +
-
                 "Your Archivalia Digital E-Library account " +
                 "has been suspended by the administrator.\n\n" +
-
                 "Your account is currently unavailable for login " +
                 "and other protected activities.\n\n" +
-
                 "Your borrowing, fine, payment, and account history " +
                 "have not been deleted.\n\n" +
-
                 "If you believe this suspension was made in error " +
                 "or you need further information, please contact " +
                 "the Archivalia administrator.\n\n" +
-
                 "Regards,\n" +
-                "Archivalia Digital E-Library"
-        );
+                "Archivalia Digital E-Library";
 
-        mailSender.send(message);
+        sendViaResend(to, subject, text);
     }
- // =========================
- // ACCOUNT DELETION
- // =========================
 
- public void sendAccountDeletionEmail(
-         String to,
-         String userName) {
+    // =========================
+    // ACCOUNT DELETION
+    // =========================
 
-     SimpleMailMessage message = new SimpleMailMessage();
+    public void sendAccountDeletionEmail(
+            String to,
+            String userName) {
+        String subject = "Archivalia - Account Deleted";
+        String text =
+                "Dear " + userName + ",\n\n" +
+                "Your Archivalia Digital E-Library account " +
+                "has been successfully deleted.\n\n" +
+                "The account deletion has been processed by the " +
+                "Archivalia administrator.\n\n" +
+                "Thank you for using Archivalia Digital E-Library.\n\n" +
+                "Regards,\n" +
+                "Archivalia Digital E-Library";
 
-     message.setTo(to);
+        sendViaResend(to, subject, text);
+    }
 
-     message.setSubject(
-             "Archivalia - Account Deleted"
-     );
+    private void sendViaResend(String to, String subject, String text) {
+        if (resendApiKey.isEmpty()) {
+            throw new IllegalStateException("RESEND_API_KEY is not configured");
+        }
 
-     message.setText(
-             "Dear " + userName + ",\n\n" +
+        try {
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("from", fromAddress);
+            payload.put("to", List.of(to));
+            payload.put("subject", subject);
+            payload.put("text", text);
 
-             "Your Archivalia Digital E-Library account " +
-             "has been successfully deleted.\n\n" +
+            String jsonBody = objectMapper.writeValueAsString(payload);
 
-             "The account deletion has been processed by the " +
-             "Archivalia administrator.\n\n" +
+            HttpRequest request = HttpRequest.newBuilder()
+                    .uri(URI.create(RESEND_ENDPOINT))
+                    .timeout(Duration.ofSeconds(15))
+                    .header("Authorization", "Bearer " + resendApiKey)
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(jsonBody))
+                    .build();
 
-             "Thank you for using Archivalia Digital E-Library.\n\n" +
+            HttpResponse<String> response = httpClient.send(
+                    request,
+                    HttpResponse.BodyHandlers.ofString()
+            );
 
-             "Regards,\n" +
-             "Archivalia Digital E-Library"
-     );
-
-     mailSender.send(message);
- }
+            if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                throw new RuntimeException(
+                        "Resend API returned HTTP " + response.statusCode()
+                                + ": " + response.body()
+                );
+            }
+        } catch (Exception ex) {
+            throw new RuntimeException("Failed to send email via Resend: " + ex.getMessage(), ex);
+        }
+    }
 }
