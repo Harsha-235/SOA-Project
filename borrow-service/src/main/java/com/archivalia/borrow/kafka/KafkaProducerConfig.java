@@ -33,6 +33,12 @@ public class KafkaProducerConfig {
     @Value("${spring.kafka.properties.ssl.endpoint.identification.algorithm:https}")
     private String sslEndpointAlgorithm;
 
+    @Value("${spring.kafka.properties.ssl.truststore.type:JKS}")
+    private String sslTruststoreType;
+
+    @Value("${spring.kafka.properties.ssl.truststore.certificates:}")
+    private String sslTruststoreCertificates;
+
     @Bean
     public ProducerFactory<String, String> producerFactory() {
         Map<String, Object> config = new HashMap<>();
@@ -46,6 +52,11 @@ public class KafkaProducerConfig {
             config.put(SaslConfigs.SASL_MECHANISM, saslMechanism);
             config.put(SaslConfigs.SASL_JAAS_CONFIG, saslJaasConfig);
             config.put(SslConfigs.SSL_ENDPOINT_IDENTIFICATION_ALGORITHM_CONFIG, sslEndpointAlgorithm);
+
+            if ("PEM".equalsIgnoreCase(sslTruststoreType)) {
+                config.put(SslConfigs.SSL_TRUSTSTORE_TYPE_CONFIG, sslTruststoreType);
+                config.put(SslConfigs.SSL_TRUSTSTORE_CERTIFICATES_CONFIG, sslTruststoreCertificates);
+            }
         }
 
         return new DefaultKafkaProducerFactory<>(config);
