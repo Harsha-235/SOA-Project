@@ -24,4 +24,9 @@ public interface FineRepository extends JpaRepository<Fine, Long> {
             Long userId,
             List<String> statuses
     );
+
+    boolean existsByUserIdAndPaymentStatusIn(
+            Long userId,
+            List<String> paymentStatuses
+    );
 }
